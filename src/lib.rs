@@ -295,7 +295,9 @@ where
                         // {
                         //     Some(Trackable::Hook)
                         // }
-                        Some(Trackable::Component) if component.has_jsx() => {
+                        Some(Trackable::Component)
+                            if component.has_jsx() && !component.calls_use_reactive() =>
+                        {
                             Some(Trackable::Component)
                         }
                         _ => None,
@@ -306,7 +308,9 @@ where
                         // {
                         //     Some(Trackable::Hook)
                         // }
-                        Some(Trackable::Component) if component.has_jsx() => {
+                        Some(Trackable::Component)
+                            if component.has_jsx() && !component.calls_use_reactive() =>
+                        {
                             Some(Trackable::Component)
                         }
                         _ => None,
@@ -360,7 +364,7 @@ where
         }
         self.depth -= 1;
     }
-    
+
     fn visit_mut_export_decl(&mut self, n: &mut ExportDecl) {
         match n {
             ExportDecl {
@@ -1225,5 +1229,83 @@ const Component = ()=>{
         stop();
     }
 };
+"#
+);
+
+// A component that calls useReactive() (@rx-controls/react) tracks its own
+// reads, so it is left alone. A call inside a nested function doesn't count,
+// and @trackControls still wraps.
+test_inline!(
+    get_syntax(),
+    |tester| visit_mut_pass(SignalsTransformVisitor::from_default(
+        tester.comments.clone(),
+        None
+    )),
+    skips_use_reactive_components,
+    // Input codes
+    r#"
+export function RxDecl() {
+    const { rc, rendered } = useReactive();
+    return rendered(<div>{rc.getValue(c)}</div>);
+}
+const RxArrow = () => {
+    const { rendered } = useReactive();
+    return rendered(<div />);
+}
+export default function () {
+    const { rendered } = useReactive();
+    return rendered(<div />);
+}
+function Outer() {
+    function Inner() {
+        const { rendered } = useReactive();
+        return rendered(<div />);
+    }
+    const cb = () => useReactive();
+    return <div />;
+}
+/** @trackControls */
+function Forced() {
+    const { rendered } = useReactive();
+    return rendered(<div />);
+}
+"#,
+    // Expected codes
+    r#"
+import { useComponentTracking as _useComponentTracking } from "@react-typed-forms/core";
+export function RxDecl() {
+    const { rc, rendered } = useReactive();
+    return rendered(<div>{rc.getValue(c)}</div>);
+}
+const RxArrow = ()=>{
+    const { rendered } = useReactive();
+    return rendered(<div/>);
+};
+export default function() {
+    const { rendered } = useReactive();
+    return rendered(<div/>);
+}
+function Outer() {
+    var stop = _useComponentTracking();
+    try {
+        function Inner() {
+            const { rendered } = useReactive();
+            return rendered(<div/>);
+        }
+        const cb = ()=>useReactive();
+        return <div/>;
+    } finally{
+        stop();
+    }
+}
+function Forced() {
+    var stop = _useComponentTracking();
+    try {
+        const { rendered } = useReactive();
+        return rendered(<div/>);
+    } finally{
+        stop();
+    }
+}
 "#
 );
