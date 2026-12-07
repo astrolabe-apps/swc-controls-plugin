@@ -344,8 +344,45 @@ where
     v.found
 }
 
+/// Finds a `useReactive()` call in a function's own body. Nested functions are
+/// not searched: a hook can only be called by the function it belongs to, so a
+/// call inside one belongs to an inner component or callback.
+struct CallsUseReactive {
+    found: bool,
+}
+impl Visit for CallsUseReactive {
+    fn visit_call_expr(&mut self, n: &CallExpr) {
+        if let Callee::Expr(callee) = &n.callee
+            && let Expr::Ident(ident) = callee.unwrap_parens()
+            && ident.sym == *"useReactive"
+        {
+            self.found = true;
+            return;
+        }
+        n.visit_children_with(self);
+    }
+    fn visit_function(&mut self, _: &Function) {}
+    fn visit_arrow_expr(&mut self, _: &ArrowExpr) {}
+    fn visit_class(&mut self, _: &Class) {}
+}
+
+/// Visits the children of the function itself, so the overrides above only
+/// skip functions nested inside it.
+fn calls_use_reactive<N>(n: &N) -> bool
+where
+    N: VisitWith<CallsUseReactive>,
+{
+    let mut v = CallsUseReactive { found: false };
+    n.visit_children_with(&mut v);
+    v.found
+}
+
 pub trait Detectable {
     fn has_jsx(&self) -> bool;
+    /// A component that calls `useReactive()` (`@rx-controls/react`) tracks
+    /// its reads through its own `ReadContext`, so `useComponentTracking()`
+    /// would only add a hook that never subscribes anything.
+    fn calls_use_reactive(&self) -> bool;
 }
 
 impl Detectable for FunctionLike<'_> {
@@ -355,20 +392,35 @@ impl Detectable for FunctionLike<'_> {
             FunctionLike::Fn(fn_expr) => has_jsx(*fn_expr),
         }
     }
+    fn calls_use_reactive(&self) -> bool {
+        match self {
+            FunctionLike::Arrow(arrow_expr) => calls_use_reactive(*arrow_expr),
+            FunctionLike::Fn(fn_expr) => calls_use_reactive(&fn_expr.function),
+        }
+    }
 }
 impl Detectable for FnDecl {
     fn has_jsx(&self) -> bool {
         has_jsx(&self.function)
+    }
+    fn calls_use_reactive(&self) -> bool {
+        calls_use_reactive(&*self.function)
     }
 }
 impl Detectable for FnExpr {
     fn has_jsx(&self) -> bool {
         has_jsx(&self.function)
     }
+    fn calls_use_reactive(&self) -> bool {
+        calls_use_reactive(&*self.function)
+    }
 }
 impl Detectable for Function {
     fn has_jsx(&self) -> bool {
         has_jsx(self)
+    }
+    fn calls_use_reactive(&self) -> bool {
+        calls_use_reactive(self)
     }
 }
 
