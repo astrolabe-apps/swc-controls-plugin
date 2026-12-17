@@ -284,7 +284,7 @@ impl<'a> SignalWrappable for FunctionLike<'a> {
                 let mut block = this.body.to_block();
                 let wrapped_body = wrap_with_use_signals(&block.stmts, import_use_signals, arg);
                 block.stmts = wrapped_body;
-                this.body = Box::new(BlockStmtOrExpr::BlockStmt(block.to_owned()));
+                this.body = Box::new(ArrowFunctionBody::FunctionBody(block.to_owned()));
             }
             FunctionLike::Fn(fn_expr) => {
                 fn_expr
@@ -304,22 +304,21 @@ pub fn extract_fn_from_expr<'a>(expr: &'a mut Expr) -> Option<FunctionLike<'a>> 
 }
 
 pub trait Blockable {
-    fn to_block(&mut self) -> BlockStmt;
+    fn to_block(&mut self) -> FunctionBody;
 }
-impl Blockable for BlockStmtOrExpr {
-    fn to_block(&mut self) -> BlockStmt {
+impl Blockable for ArrowFunctionBody {
+    fn to_block(&mut self) -> FunctionBody {
         #[allow(unreachable_patterns)] // wildcard is only reachable under cfg(swc_ast_unknown)
         match self {
-            BlockStmtOrExpr::BlockStmt(block) => block.to_owned(),
-            BlockStmtOrExpr::Expr(expr) => BlockStmt {
-                ctxt: Mark::new().to_syntax_context(),
+            ArrowFunctionBody::FunctionBody(block) => block.to_owned(),
+            ArrowFunctionBody::Expr(expr) => FunctionBody {
                 span: DUMMY_SP,
                 stmts: vec![Stmt::Return(ReturnStmt {
                     span: DUMMY_SP,
                     arg: Some(expr.clone()),
                 })],
             },
-            _ => panic!("unknown BlockStmtOrExpr variant (AST node newer than this plugin)"),
+            _ => panic!("unknown ArrowFunctionBody variant (AST node newer than this plugin)"),
         }
     }
 }
